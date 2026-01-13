@@ -36,6 +36,14 @@ class StellarPopulation(object):
     :param vactoair_flag: (default: False)
         If ``True``, output wavelengths in air (rather than vac). Can only be
         changed during initialization.
+        
+    :param isoc_type: (default: "mist")
+        The isochrone library to use. Options are "mist", "padova", "parsec",
+        "basti", "geneva", "bpass". Can only be changed during initialization.
+        
+    :param spec_type: (default: "miles")
+        The spectral library to use. Options are "miles", "basel", "c3k", "bpass".
+        Can only be changed during initialization.
 
     :param zcontinuous: (default: 0)
         Flag specifying how interpolation in metallicity of the simple stellar
@@ -446,7 +454,13 @@ class StellarPopulation(object):
     """
 
     def __init__(
-        self, compute_vega_mags=False, vactoair_flag=False, zcontinuous=0, **kwargs
+        self,
+        compute_vega_mags=False,
+        vactoair_flag=False,
+        zcontinuous=0,
+        isoc_type=None,
+        spec_type=None,
+        **kwargs
     ):
         # Set up the parameters to their default values.
         self.params = ParameterSet(
@@ -538,14 +552,34 @@ class StellarPopulation(object):
                 "'{0}'".format(list(kwargs)[0])
             )
 
-        # Before the first time we interact with the FSPS driver, we need to
-        # run the ``setup`` method.
+        # 1. Resolve defaults immediately
+        # This handles the case where arguments are None
+        req_isoc = (isoc_type or "mist").lower()
+        req_spec = (spec_type or "miles").lower()
+
+        # 2. Check setup status
         if not driver.is_setup:
-            driver.setup(compute_vega_mags, vactoair_flag)
+            driver.setup(compute_vega_mags, vactoair_flag, req_isoc, req_spec)
         else:
             cvms, vtaflag = driver.get_setup_vars()
             assert compute_vega_mags == bool(cvms)
             assert vactoair_flag == bool(vtaflag)
+            
+            # 3. Validation (Always run this)
+            loaded_libs = driver.get_libraries()
+            loaded_isoc = loaded_libs[0].decode('utf-8').strip().lower()
+            loaded_spec = loaded_libs[1].decode('utf-8').strip().lower()
+            
+            if (req_isoc != loaded_isoc) or (req_spec != loaded_spec):
+                import warnings
+                warnings.warn(
+                    f"Changing FSPS libraries at runtime (from {loaded_isoc}/{loaded_spec} to {req_isoc}/{req_spec}). "
+                    "This invalidates all previously created StellarPopulation instances.",
+                    RuntimeWarning
+                )
+                # Force re-setup with the safe strings
+                driver.setup(compute_vega_mags, vactoair_flag, req_isoc, req_spec)
+            
         self._zcontinuous = zcontinuous
         # Caching.
         self._wavelengths = None

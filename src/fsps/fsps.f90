@@ -9,31 +9,64 @@ module driver
   type(PARAMS) :: pset
 
   !f2py intent(hide) ocompsp
-  type(COMPSPOUT), dimension(ntfull) :: ocompsp
+  type(COMPSPOUT), allocatable, dimension(:) :: ocompsp
 
   integer :: is_setup=0
 
   !f2py intent(hide) has_ssp
-  integer, dimension(nz) :: has_ssp=0
+  integer, allocatable, dimension(:) :: has_ssp
 
   !f2py intent(hide) has_ssp_age
-  integer, dimension(nz,nt) :: has_ssp_age=0
+  integer, allocatable, dimension(:,:) :: has_ssp_age
 
 
 contains
 
-  subroutine setup(compute_vega_mags0, vactoair_flag0)
+  subroutine setup(compute_vega_mags0, vactoair_flag0, input_isoc_type, input_spec_type)
 
     ! Load all the data files/templates into memory.
 
     implicit none
 
     integer, intent(in) :: compute_vega_mags0, vactoair_flag0
+    character(len=*), intent(in), optional :: input_isoc_type, input_spec_type
 
 
     compute_vega_mags = compute_vega_mags0
     vactoair_flag = vactoair_flag0
-    call sps_setup(-1)
+
+    if (present(input_isoc_type)) then
+       if (present(input_spec_type)) then
+          call sps_setup(-1, input_isoc_type, input_spec_type)
+       else
+          call sps_setup(-1, input_isoc_type)
+       endif
+    else
+       if (present(input_spec_type)) then
+          call sps_setup(-1, input_spec_type=input_spec_type)
+       else
+          call sps_setup(-1)
+       endif
+    endif
+
+    ! Allocate arrays based on sizes determined in sps_setup
+    if (allocated(ocompsp)) deallocate(ocompsp)
+    allocate(ocompsp(ntfull))
+
+    if (allocated(has_ssp)) deallocate(has_ssp)
+    allocate(has_ssp(nz))
+    has_ssp = 0
+
+    if (allocated(has_ssp_age)) deallocate(has_ssp_age)
+    allocate(has_ssp_age(nz,nt))
+    has_ssp_age = 0
+
+    if (allocated(pset%mag_compute)) deallocate(pset%mag_compute)
+    allocate(pset%mag_compute(nbands))
+    
+    if (allocated(pset%ssp_gen_age)) deallocate(pset%ssp_gen_age)
+    allocate(pset%ssp_gen_age(nt))
+
     is_setup = 1
 
     ! We will only compute mags when asked for through get_mags.
